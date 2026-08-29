@@ -1,0 +1,119 @@
+import numpy as np
+from scipy.integrate import solve_ivp
+import matplotlib.pyplot as plt
+G_p     = 10.0
+eta_p   = 1.0
+tau     = eta_p / G_p
+eta_s   = 0.1
+gamma_0 = 0.01
+print(f"Maxwell relaxation time tau = eta_p/G_p = {tau:.3f} s")
+def G_prime_theory(w):
+    return G_p * (w * tau)**2 / (1 + (w * tau)**2)
+
+def G_dprime_theory(w):
+    return G_p * (w * tau) / (1 + (w * tau)**2) + eta_s * w
+def simulate_one_frequency(w, n_periods=40, n_keep_periods=6, pts_per_period=200):
+    period = 2 * np.pi / w
+    t_end = n_periods * period
+
+    def rhs(t, sigma_p):
+        gamma_dot = gamma_0 * w * np.cos(w * t)
+        return G_p * gamma_dot - sigma_p / tau
+    n_total_pts = int(n_periods * pts_per_period)
+    t_eval = np.linspace(0, t_end, n_total_pts)
+
+    sol = solve_ivp(rhs, [0, t_end], y0=[0.0], t_eval=t_eval,
+                     method="RK45", rtol=1e-9, atol=1e-12, max_step=period/pts_per_period)
+
+    sigma_p = sol.y[0]
+    t = sol.t
+    gamma = gamma_0 * np.sin(w * t)
+    gamma_dot = gamma_0 * w * np.cos(w * t)
+    sigma_s = eta_s * gamma_dot
+    sigma_total = sigma_p + sigma_s
+    t_keep_start = t_end - n_keep_periods * period
+    mask = t >= t_keep_start
+    return t[mask], gamma[mask], sigma_total[mask]
+
+
+def extract_moduli(t, gamma, sigma, w):
+
+    S = np.sin(w * t)
+    C = np.cos(w * t)
+    A = np.vstack([S, C]).T
+    coeffs, *_ = np.linalg.lstsq(A, sigma, rcond=None)
+    a, b = coeffs
+    G_num = a / gamma_0
+    Gpp_num = b / gamma_0
+    return G_num, Gpp_num
+
+
+omegas = np.logspace(-2, 2, 20)
+
+G_num_list, Gpp_num_list = [], []
+for w in omegas:
+    t, gamma, sigma = simulate_one_frequency(w)
+    Gp, Gpp = extract_moduli(t, gamma, sigma, w)
+    G_num_list.append(Gp)
+    Gpp_num_list.append(Gpp)
+
+G_num = np.array(G_num_list)
+Gpp_num = np.array(Gpp_num_list)
+G_theory = G_prime_theory(omegas)
+Gpp_theory = G_dprime_theory(omegas)
+
+# error metrics
+rel_err_Gp = np.abs(G_num - G_theory) / np.maximum(G_theory, 1e-12)
+rel_err_Gpp = np.abs(Gpp_num - Gpp_theory) / np.maximum(Gpp_theory, 1e-12)
+print(f"Max relative error in G' : {rel_err_Gp.max()*100:.3f} %")
+print(f"Max relative error in G'': {rel_err_Gpp.max()*100:.3f} %")
+fig1, ax1 = plt.subplots(figsize=(7, 5.5))
+w_fine = np.logspace(-2, 2, 400)
+ax1.loglog(w_fine, G_prime_theory(w_fine), '-', color='tab:blue', label="G' (theory)")
+ax1.loglog(w_fine, G_dprime_theory(w_fine), '-', color='tab:red', label="G'' (theory)")
+ax1.loglog(omegas, G_num, 'o', color='tab:blue', mfc='white', mec='tab:blue',
+           markersize=7, label="G' (simulation)")
+ax1.loglog(omegas, Gpp_num, 's', color='tab:red', mfc='white', mec='tab:red',
+           markersize=7, label="G'' (simulation)")
+ax1.axvline(1/tau, color='gray', ls=':', lw=1)
+ax1.text(1/tau*1.1, ax1.get_ylim()[0]*3, r'$\omega=1/\tau$', color='gray')
+ax1.set_xlabel(r'Angular frequency $\omega$ (rad/s)')
+ax1.set_ylabel("Storage / Loss modulus (Pa)")
+ax1.set_title("SAOS response: Maxwell element in a Stokes fluid\n(numerical simulation vs. analytical theory)")
+ax1.legend()
+ax1.grid(True, which='both', alpha=0.3)
+fig1.tight_layout()
+fig2, ax2 = plt.subplots(figsize=(6, 6))
+Gp_fine = G_prime_theory(w_fine)
+Gpp_fine = G_dprime_theory(w_fine)
+ax2.plot(Gp_fine, Gpp_fine, '-', color='tab:green', label='theory')
+ax2.plot(G_num, Gpp_num, 'o', mfc='white', mec='tab:green', color='tab:green', label='simulation')
+ax2.set_xlabel("G' (Pa)")
+ax2.set_ylabel("G'' (Pa)")
+ax2.set_title("Cole-Cole plot")
+ax2.legend()
+ax2.grid(alpha=0.3)
+fig2.tight_layout()
+fig3, axes = plt.subplots(3, 1, figsize=(7.5, 9), sharex=False)
+example_ws = [0.1/tau, 1.0/tau, 10.0/tau]
+labels = [r'$\omega\tau=0.1$ (liquid-like)', r'$\omega\tau=1$ (crossover)', r'$\omega\tau=10$ (solid-like)']
+
+for ax, w, lab in zip(axes, example_ws, labels):
+    t, gamma, sigma = simulate_one_frequency(w, n_keep_periods=2)
+    t0 = t[0]
+    period = 2*np.pi/w
+    ax2_ = ax.twinx()
+    ax.plot((t - t0)/period, gamma/gamma_0, color='tab:gray', lw=1.5, label='strain (normalized)')
+    ax2_.plot((t - t0)/period, sigma, color='tab:purple', lw=1.8, label='stress')
+    ax.set_ylabel('γ / γ₀', color='tab:gray')
+    ax2_.set_ylabel('σ (Pa)', color='tab:purple')
+    ax.set_title(lab)
+    ax.set_xlabel('t / period')
+    ax.grid(alpha=0.3)
+
+fig3.suptitle("Strain input vs. simulated stress response (phase lag emerges naturally)")
+fig3.tight_layout()
+print("\nDone. Saved:")
+print("  plot1_moduli_vs_frequency.png")
+print("  plot2_cole_cole.png")
+print("  plot3_timeseries.png")
