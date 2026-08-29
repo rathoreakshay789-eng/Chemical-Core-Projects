@@ -1,0 +1,143 @@
+import numpy as np
+import matplotlib.pyplot as plt
+def simulate_walks(N, num_walkers):
+    steps = np.random.choice([-1, 1], size=(num_walkers, N))
+    positions = steps.sum(axis=1)
+    return positions
+
+def gaussian_theory(x, N):
+    return (1.0 / np.sqrt(2 * np.pi * N)) * np.exp(-x**2 / (2 * N))
+
+num_walkers = 100_000
+N_values = [10, 100, 1000]
+
+fig, axes = plt.subplots(1, len(N_values), figsize=(15, 4.5))
+
+for ax, N in zip(axes, N_values):
+    positions = simulate_walks(N, num_walkers)
+    bins = np.arange(positions.min() - 1, positions.max() + 2, 2)
+    ax.hist(positions, bins=bins, density=True, alpha=0.6,
+             color='steelblue', edgecolor='none', label='Simulation')
+    x_theory = np.linspace(positions.min(), positions.max(), 500)
+    ax.plot(x_theory, gaussian_theory(x_theory, N), 'r-', lw=2, label='Gaussian theory')
+
+    ax.set_title(f'N = {N}')
+    ax.set_xlabel('Displacement x')
+    ax.set_ylabel('Probability density')
+    ax.legend()
+
+plt.suptitle('Distribution of Displacement after N Steps (Unbiased Random Walk)', fontsize=13)
+plt.tight_layout()
+
+plt.show()
+def simulate_positions(Num_walkers,N):
+  x=np.random.choice([-1,1], size=(Num_walkers,N))
+  positions=x.sum(axis=1)
+  return positions
+num_walkers=50000
+N_list=np.logspace(0,3.5,25).astype(int)
+msd_list=[]
+for N in N_list:
+  positions=simulate_positions(num_walkers,N)
+  msd=np.mean(np.square(positions))
+  msd_list.append(msd)
+msd_array=np.array(msd_list)
+slope,intercept=np.polyfit(msd_array,N_list,1)
+alpha,logc=np.polyfit(np.log(msd_array),np.log(N_list),1)
+C=np.exp(logc)
+tau=1.0
+D=slope/2*tau
+fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+axes[0].plot(N_list, msd_array, 'o', color='steelblue', label='Simulated MSD')
+axes[0].plot(N_list, slope * N_list + intercept, 'r-', lw=2, label=f'Linear fit: slope={slope:.3f}')
+axes[0].set_xlabel('N (number of steps)')
+axes[0].set_ylabel(r'$\langle x^2 \rangle$')
+axes[0].set_title('MSD vs N (linear scale)')
+axes[0].legend()
+
+axes[1].loglog(N_list, msd_array, 'o', color='steelblue', label='Simulated MSD')
+axes[1].loglog(N_list, C * N_list**alpha, 'r-', lw=2, label=f'Power fit: alpha={alpha:.3f}')
+axes[1].set_xlabel('N (log scale)')
+axes[1].set_ylabel(r'$\langle x^2 \rangle$ (log scale)')
+axes[1].set_title('MSD vs N (log-log scale)')
+axes[1].legend()
+
+plt.tight_layout()
+plt.show()
+def step_simulator(factor,Num_walkers,N ):
+  p=factor/(1+factor)
+  q=1/(1+factor)
+  steps=np.random.choice([-1,1],(Num_walkers,N),p=[q,p])
+  position=steps.sum(axis=1)
+  return position
+def gaussian_theory_biased(x, N, bias_factor):
+    p = bias_factor / (1 + bias_factor)
+    mu = 2*p - 1
+    mean = N * mu
+    var = N * (1 - mu**2)
+    return (1.0 / np.sqrt(2 * np.pi * var)) * np.exp(-(x - mean)**2 / (2 * var))
+Num_walkers=100000
+N=1000
+bias_factor=[1.1,1.5,2,3]
+fig,ax=plt.subplots(figsize=(10,5))
+colors = plt.cm.viridis(np.linspace(0, 0.85, len(bias_factor)))
+for f,color in zip(bias_factor,colors):
+  positions=step_simulator(f,Num_walkers,N)
+  bins=np.arange(positions.min()-1,positions.max()+2,2)
+  ax.hist(positions, bins=bins, density=True, alpha=0.4,color=color, edgecolor='none', label=f'Simulation, f = {f}')
+  x_theory=np.linspace(positions.min(),positions.max(),500)
+  ax.plot(x_theory, gaussian_theory_biased(x_theory, N, f), color=color, lw=2, linestyle='--', label=f'Gaussian theory, f={f}')
+ax.set_xlabel('Displacement x')
+ax.set_ylabel('Probability density')
+ax.set_title(f'Distribution of Displacement after N = {N} Steps, for Different Bias Factors')
+ax.legend()
+plt.tight_layout()
+plt.show()
+import numpy as np
+import matplotlib.pyplot as plt
+def step_simulator(factor,Num_walkers,N ):
+  p=factor/(1+factor)
+  q=1/(1+factor)
+  steps=np.random.choice([-1,1],(Num_walkers,N),p=[q,p])
+  position=steps.sum(axis=1)
+  return position
+def msd_biased(N_list, num_walkers, bias_factor):
+    msd_values = []
+    for N in N_list:
+        positions = step_simulator(bias_factor, num_walkers, N)
+        msd_values.append(np.mean(positions**2))
+    return np.array(msd_values)
+
+N_list = np.unique(np.logspace(0, 4, 30).astype(int))
+num_walkers = 20000
+bias_factors = [1.0, 1.1, 1.5, 2.0, 3.0]
+
+fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
+colors = plt.cm.viridis(np.linspace(0, 0.85, len(bias_factors)))
+
+print(f"{'f':>5} {'mu':>8} {'N* (crossover)':>16} {'alpha (large N)':>18}")
+for f, color in zip(bias_factors, colors):
+    msd = msd_biased(N_list, num_walkers, f)
+
+    axes[0].plot(N_list, msd, 'o-', color=color, ms=3, label=f'f = {f}')
+    axes[1].loglog(N_list, msd, 'o-', color=color, ms=3, label=f'f = {f}')
+
+    mu = (f - 1) / (f + 1)
+    if mu != 0:
+        N_star = (1 - mu**2) / mu**2
+    else:
+        N_star = np.inf
+    mask = N_list >= N_list.max() / 10
+    alpha_local, _ = np.polyfit(np.log(N_list[mask]), np.log(msd[mask]), 1)
+
+    print(f"{f:>5} {mu:>8.3f} {N_star:>16.1f} {alpha_local:>18.3f}")
+N_ref = N_list
+axes[1].loglog(N_ref, N_ref, 'k--', lw=1, alpha=0.6, label=r'slope 1 ($N^1$, diffusive)')
+axes[1].loglog(N_ref, N_ref**2 / N_ref[-1], 'k:', lw=1, alpha=0.6, label=r'slope 2 ($N^2$, ballistic)')
+
+axes[0].set_xlabel('N'); axes[0].set_ylabel(r'$\langle x^2 \rangle$')
+axes[0].set_title('MSD vs N (linear)'); axes[0].legend()
+axes[1].set_xlabel('N (log)'); axes[1].set_ylabel(r'$\langle x^2\rangle$ (log)')
+axes[1].set_title('MSD vs N (log-log)'); axes[1].legend(fontsize=8)
+plt.tight_layout()
+plt.show()
